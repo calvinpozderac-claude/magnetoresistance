@@ -40,6 +40,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 P = {"1": 1.0, "2": 3 / 13, "3a": 3 / 7, "3b": 3 / 7}
+MARGIN = 3.0       # fit windows stay this factor in tau away from any crossover
 AMP = {"1": 0.25, "2": 0.65, "3a": 0.89, "3b": 0.81}
 
 
@@ -151,10 +152,14 @@ def main():
         a1.errorbar(x, s, yerr=se, fmt=("s" if avg else "o") + "-", color=c, ms=5,
                     mfc="w" if avg else c, lw=0.9, capsize=2)
         reg = np.array([regime_of(rc, t, v, xi) for t in tau])
+        # keep only points at least a factor MARGIN in tau from every predicted
+        # crossover of this sweep: the crossovers are broad
+        t12, t23 = rc ** 2 / (v * xi), (xi / v) * (xi / rc) ** (7 / 3)
+        bounds = [t12] + ([t23] if rc < xi else [])
+        far = np.array([all(abs(np.log(t / tb)) > np.log(MARGIN) for tb in bounds)
+                        for t in tau])
         for g in ("1", "2", "3a", "3b"):
-            idx = np.flatnonzero(reg == g)
-            if idx.size >= 5:
-                idx = idx[1:-1]            # drop the points that straddle a crossover
+            idx = np.flatnonzero((reg == g) & far)
             if idx.size >= 3:
                 p, ep = fit_power(x[idx], y[idx], ye[idx])
                 report.append((rc, avg, g, idx.size, x[idx].min(), x[idx].max(), p, ep))
@@ -223,7 +228,8 @@ def main():
     fig.savefig("figures/resistivity_T.png", dpi=160)
     print("wrote figures/resistivity_T.png\n")
 
-    print("rho_xx ~ T^p inside each regime (alpha = 1; interior points of each sweep):")
+    print(f"rho_xx ~ T^p inside each regime (alpha = 1; points >= x{MARGIN:g} in tau from "
+          "every predicted crossover):")
     print(f"  {'B/B_*':>6} {'r_c':>5} {'landscape':>9} {'regime':>6} {'n':>3} "
           f"{'T/T_* range':>19}   {'p measured':>15}   predicted")
     out = []
