@@ -86,10 +86,11 @@ def main(path="data/orbit_check.json"):
                    fmt="D", color="#5b2c6f", capsize=3, label=r"$\sigma_{xy}/(ne/B)$ (Kubo)")
     ax[1].axhline(1, color="k", lw=1)
     ax[1].set_xticks(xs)
-    ax[1].set_xticklabels([f"{c['r_c']:g}/{c['tau']:g}" for c in cells], fontsize=8,
-                          rotation=45)
+    ax[1].set_xticklabels([f"({c['r_c']:g}, {c['tau']:g})"
+                           + ("*" if c["eps"] != 0.02 else "") for c in cells],
+                          fontsize=8, rotation=45)
     ax[1].set_ylim(0.9, 1.1)
-    ax[1].set_xlabel(r"$r_c/\tau$")
+    ax[1].set_xlabel(r"$(r_c,\ \tau)$;   * = $\epsilon=v_0/v_F$ halved to 0.01")
     ax[1].set_title("Hall conductivity from the full orbits\n"
                     r"(so $\rho_{xx}=\sigma_{xx}/\sigma_{xy}^2$ with $\sigma_{xy}=ne/B$)",
                     fontsize=10)
