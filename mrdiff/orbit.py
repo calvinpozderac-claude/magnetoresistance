@@ -61,6 +61,7 @@ class OrbitResult:
     tamsd: np.ndarray
     hall_lags: np.ndarray
     hall: np.ndarray
+    energy_drift: float      # <E_end - E_start> / E_F; exact dynamics conserve E
 
 
 def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
@@ -113,6 +114,7 @@ def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
     th = rng.random(n_walkers) * 2.0 * np.pi
     vx, vy = speed * np.cos(th), speed * np.sin(th)
 
+    E_start = 0.5 * m * (vx * vx + vy * vy) + V0
     tz = dt / (2.0 * m)                # Boris rotation parameter, B along +z
     sz = 2.0 * tz / (1.0 + tz * tz)
     half = 0.5 * dt / m
@@ -152,6 +154,11 @@ def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
             snapv[k, 0], snapv[k, 1] = vx, vy
             k += 1
 
+    # total energy m v^2/2 + V is conserved by the motion and by the elastic
+    # collisions, so its drift measures the integration error directly
+    V1, _, _ = potential.value_grad(x, y)
+    energy_drift = float(np.mean(0.5 * m * (vx * vx + vy * vy) + V1 - E_start) / E_F)
+
     dts = every * dt
     lags = np.arange(1, n_snapshots) * dts
     tam_w = np.empty((lags.size, n_walkers))
@@ -185,4 +192,4 @@ def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
                        fit_slope_loglog=slope_ll, s_xy=s_xy, s_xy_err=s_err,
                        s_xy_free=0.5 * v_F * r_c, n_walkers=n_walkers,
                        n_steps=n_steps, dt=dt, lags=lags, tamsd=tamsd,
-                       hall_lags=hall_lags, hall=hall)
+                       hall_lags=hall_lags, hall=hall, energy_drift=energy_drift)
