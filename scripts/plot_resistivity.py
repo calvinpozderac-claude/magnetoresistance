@@ -139,8 +139,14 @@ def main():
                     mfc="w" if avg else c, lw=0, elinewidth=1, capsize=2,
                     label=lab, zorder=3)
         if not avg:
-            xx = np.logspace(np.log10(x.min()), np.log10(x.max()), 300)
-            a0.plot(xx, [law(b, q) for q in xx], "-", color=c, lw=1.0, alpha=0.6)
+            # each asymptotic law drawn only inside its own window: the
+            # crossovers are broad, so the laws do not meet at the boundaries
+            xx = np.logspace(np.log10(x.min()), np.log10(x.max()), 400)
+            gg = np.array([regime_of(1 / b, (1 / b) / q, 1.0, 1.0) for q in xx])
+            yy = np.array([law(b, q) for q in xx])
+            for g in np.unique(gg):
+                mm = gg == g
+                a0.plot(xx[mm], yy[mm], "-", color=c, lw=1.2, alpha=0.6)
         s, se = local_slope(x, y, ye)
         a1.errorbar(x, s, yerr=se, fmt=("s" if avg else "o") + "-", color=c, ms=5,
                     mfc="w" if avg else c, lw=0.9, capsize=2)
@@ -159,7 +165,7 @@ def main():
                     for a in (a0, a1):
                         a.axvline(xb, color=c, ls=ls, lw=1.0, alpha=0.75)
 
-    xx = np.logspace(-4, 2.5, 50)
+    xx = np.logspace(-0.5, 1.6, 20)
     a0.plot(xx, 0.25 * xx, "k-", lw=0.8, alpha=0.5)
     a0.text(30, 0.25 * 30 * 1.5, "Drude, every field", fontsize=8, ha="right", rotation=27)
     a0.set_xscale("log"); a0.set_yscale("log")
@@ -170,9 +176,9 @@ def main():
                  fontsize=10)
     for g, y in (("1", 1.0), ("3", 3 / 7), ("2", 3 / 13)):
         a1.axhline(y, color="0.3", lw=0.9)
-    a1.text(2e-4, 1.0, " 1  (regime 1, Drude)", va="bottom", fontsize=8.5)
-    a1.text(2e-4, 3 / 7, " 3/7  (regimes 3a, 3b)", va="bottom", fontsize=8.5)
-    a1.text(2e-4, 3 / 13, " 3/13  (regime 2)", va="top", fontsize=8.5)
+    a1.text(0.0012, 1.0, "1  (regime 1, Drude)", va="bottom", fontsize=8.5)
+    a1.text(0.0012, 3 / 7 + 0.005, "3/7  (regimes 3a, 3b)", va="bottom", fontsize=8.5)
+    a1.text(0.0012, 3 / 13 - 0.01, "3/13  (regime 2)", va="top", fontsize=8.5)
     a1.set_xscale("log"); a1.set_ylim(-0.05, 1.2)
     a1.set_xlabel(r"$T/T_*$    ($\tau\propto T^{-1}$; for $\tau\propto T^{-\alpha}$ read "
                   r"$(T/T_*)^\alpha$ and multiply exponents by $\alpha$)")
@@ -181,31 +187,37 @@ def main():
                  "crossover, dotted: 2|3a)", fontsize=10)
 
     # ---- (c) regime map in the (B, T) plane -------------------------------
-    bb = np.logspace(-1.6, 1.6, 200)
-    a2.plot(bb, bb, "k--", lw=1.6, label=r"raw: $T_{12}=T_*\,B/B_*$")
-    m = bb > 1
-    a2.plot(bb[m], bb[m] ** (-10 / 3), "k:", lw=2.0,
-            label=r"raw: $T_{23}=T_*\,(B/B_*)^{-10/3}$")
-    a2.plot([1, 1], [1e-6, 1], "k-.", lw=1.4, label=r"raw: $B=B_*$ ($r_c=\xi_0$)")
+    # orbit-averaged = what full orbits follow (run_orbit_check.py): primary
     (b12, T12), (b23, T23), bstar = avg_boundaries()
-    a2.plot(b12, T12, "--", color="#d35400", lw=1.6, label="orbit-averaged boundaries")
-    a2.plot(b23, T23, ":", color="#d35400", lw=2.0)
+    oc = "#b03a2e"
+    a2.plot(b12, T12, "-", color=oc, lw=2.2, label="orbit-averaged (physical): 1 | 2, 1 | 3b")
+    a2.plot(b23, T23, ":", color=oc, lw=2.4, label="orbit-averaged: 2 | 3a")
     a2.plot([bstar, bstar], [1e-6, np.interp(bstar, b12[::-1], T12[::-1])], "-.",
-            color="#d35400", lw=1.4)
+            color=oc, lw=1.8, label=r"orbit-averaged: 3a | 3b at $r_c=1.56\,\xi_0$")
+    bb = np.logspace(-1.6, 1.6, 200)
+    a2.plot(bb, bb, "-", color="0.55", lw=1.0, label=r"raw model: $T_{12}=T_*B/B_*$, ...")
+    m = bb > 1
+    a2.plot(bb[m], bb[m] ** (-10 / 3), ":", color="0.55", lw=1.2)
+    a2.plot([1, 1], [1e-6, 1], "-.", color="0.55", lw=1.0)
+    bl = np.logspace(-1.6, -0.5, 10)
+    a2.plot(bl, 0.632 * bl ** 1.5 * 1.0, "--", color=oc, lw=1.0, alpha=0.8)
+    a2.text(0.035, 0.632 * 0.035 ** 1.5 * 2.2, r"$T_{13b}\propto B^{3/2}$", color=oc,
+            fontsize=8.5, rotation=30)
     for txt, xy in (("1:  $\\rho\\propto T$\n(Drude, no MR)", (0.12, 12)),
                     ("2:  $\\rho\\propto B^{10/13}T^{3/13}$", (3.2, 0.8)),
                     ("3a:  $\\rho\\propto B^{10/7}T^{3/7}$", (4.0, 2e-4)),
-                    ("3b:  $\\rho\\propto B\\,T^{3/7}$\n(raw; $B^{9/7}$ averaged)", (0.045, 2e-3))):
+                    ("3b:  $\\rho\\propto B^{9/7}T^{3/7}$\n(raw model: $B\\,T^{3/7}$)",
+                     (0.04, 1.2e-3))):
         a2.text(*xy, txt, fontsize=9, ha="left")
     for rc in (0.1, 0.5, 4.0):
-        a2.axvline(1 / rc, color=col[(False, rc)], lw=3, alpha=0.25)
+        a2.axvline(1 / rc, color=col[(False, rc)], lw=3, alpha=0.22)
     a2.set_xscale("log"); a2.set_yscale("log")
     a2.set_xlim(bb[0], bb[-1]); a2.set_ylim(1e-4, 1e2)
     a2.set_xlabel(r"$B/B_*$      ($B_*$: field where $r_c=\xi_0$)")
     a2.set_ylabel(r"$T/T_*$")
     a2.set_title("(c) regimes in the field-temperature plane ($\\alpha=1$)\n"
                  "shaded verticals: the fields swept in (a)", fontsize=10)
-    a2.legend(fontsize=8, loc="upper left")
+    a2.legend(fontsize=7.8, loc="upper left")
     fig.tight_layout()
     os.makedirs("figures", exist_ok=True)
     fig.savefig("figures/resistivity_T.png", dpi=160)
