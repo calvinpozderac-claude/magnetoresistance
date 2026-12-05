@@ -44,7 +44,7 @@ class WalkResult:
 def simulate(potential, r_c, tau, n_steps, n_walkers=1024, B=1.0, seed=0,
              n_snapshots=128, fit_lags=(0.05, 0.5), n_batches=8, box=None,
              n_msd_points=140, n_sub=None, collisions="fixed", h=None,
-             loop_detect=False):
+             loop_detect=False, kick="fixed"):
     """Run the drift--kick walk and extract D.
 
     Parameters
@@ -94,6 +94,14 @@ def simulate(potential, r_c, tau, n_steps, n_walkers=1024, B=1.0, seed=0,
         Fixed RK4 time step.  Preferred over ``n_sub`` when the drift times are
         exponential, because it holds the step size (and so the accuracy) the
         same for every walker no matter how long a drift it drew.
+    kick : {"fixed", "orbit"}
+        ``"fixed"`` hops by exactly ``r_c`` in a random direction (the model as
+        posed).  ``"orbit"`` hops by what a real collision does to the guiding
+        centre: the velocity direction is redrawn, so the centre moves by
+        ``r_c (n_new - n_old)`` with both unit vectors uniform and independent
+        (the gyrophase at a collision is random) -- a hop of length
+        ``2 r_c |sin(phi/2)|`` with ``<hop^2> = 2 r_c^2``.  Used to compare with
+        :func:`mrdiff.orbit.simulate_orbit`.
     loop_detect : bool
         Time each closed orbit and reduce the drift modulo its period.  This is
         what makes tau much larger than the orbital period affordable: the cost
@@ -123,14 +131,21 @@ def simulate(potential, r_c, tau, n_steps, n_walkers=1024, B=1.0, seed=0,
 
     if collisions not in ("fixed", "poisson"):
         raise ValueError(collisions)
+    if kick not in ("fixed", "orbit"):
+        raise ValueError(kick)
 
     for step in range(1, n_steps + 1):
         dt = rng.exponential(tau, n_walkers) if collisions == "poisson" else tau
         x, y = potential.propagate(x, y, dt, B=B, n_sub=n_sub, h=h,
                                    loop_detect=loop_detect)
         theta = rng.random(n_walkers) * (2.0 * np.pi)
-        x = x + r_c * np.cos(theta)
-        y = y + r_c * np.sin(theta)
+        if kick == "orbit":
+            phi = rng.random(n_walkers) * (2.0 * np.pi)
+            x = x + r_c * (np.cos(theta) - np.cos(phi))
+            y = y + r_c * (np.sin(theta) - np.sin(phi))
+        else:
+            x = x + r_c * np.cos(theta)
+            y = y + r_c * np.sin(theta)
         if step % every == 0 and step // every <= n_snapshots:
             k = step // every - 1
             snaps[k, 0] = x

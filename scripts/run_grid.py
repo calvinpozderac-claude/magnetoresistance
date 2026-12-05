@@ -41,6 +41,10 @@ def main():
                    help="follow contours of the orbit-averaged potential, "
                         "V'(r) = <V(r + r_c u)>_theta, rebuilding the landscape "
                         "for every r_c (its modes are scaled by J_0(|k| r_c))")
+    p.add_argument("--no-loop-detect", action="store_true",
+                   help="integrate every drift for its full time (audit of the "
+                        "loop detector: with the same --seed the random draws "
+                        "are identical, so the two runs are paired)")
     p.add_argument("--fixed-step", action="store_true",
                    help="keep the integration step h fixed instead of scaling "
                         "it as h/v_eff to hold the spatial step constant")
@@ -117,7 +121,7 @@ def main():
         t0 = time.time()
         res = simulate(pot, r_c=rc[i], tau=t, n_steps=n_steps,
                        n_walkers=args.n_walkers, box=args.L, h=h,
-                       loop_detect=True, collisions="poisson",
+                       loop_detect=not args.no_loop_detect, collisions="poisson",
                        seed=args.seed + 17 * i + j)
         D[i, j], E[i, j], LL[i, j], NS[i, j] = (res.D, res.D_err,
                                                 res.fit_slope_loglog, n_steps)
