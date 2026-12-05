@@ -519,15 +519,24 @@ is likewise confined to `r_c <= xi_0`, so it has no clean lab power law either.
 Each boundary is the same condition in landscape units, but `xi_eff(r_c)` and
 `v_eff(r_c)` bend the lines in lab units:
 
-| boundary | raw | orbit-averaged (large `r_c`) |
+| boundary | raw | orbit-averaged |
 |---|---|---|
-| 1 / 2 | `r_c = sqrt(v_0 xi_0 tau) ~ tau^(1/2)` | `r_c ~ tau^(2/5)` |
-| 2 / 3 | `r_c = xi_0 (xi_0/v_0 tau)^(3/7) ~ tau^(-3/7)` | `r_c ~ tau^(-6/11)` |
-| 3a / 3b | `r_c = xi_0` | `r_c = sqrt(2) xi_0` |
+| 1 / 2 and 1 / 3b | `r_c = sqrt(v_0 xi_0 tau) ~ tau^(1/2)` | `r_c ~ tau^(2/5)` at large `r_c` |
+| 2 / 3a | `r_c = xi_0 (xi_0/v_0 tau)^(3/7) ~ tau^(-3/7)` | no power law (see below) |
+| 3a / 3b | `r_c = xi_0` | `r_c = xi_eff(r_c)`, i.e. `r_c = 1.56 xi_0` |
 
-so averaging pushes the triple point from `(tau, r_c) = (1, 1)` out to roughly
-`(5, 1.5)` and shrinks the drift-dominated wedge at large `r_c` -- a weaker
-landscape is beaten by the kicks sooner.
+*Correction.*  An earlier version of this table gave the averaged 2 / 3a line
+as `r_c ~ tau^(-6/11)`.  That used the large-`r_c` asymptote
+`v_eff ~ r_c^(-1/2)`, but the 2 / 3a line only exists for `r_c < xi_eff`, where
+`v_eff` is nowhere near that asymptote.  Computed from the measured
+`xi_eff(r_c)`, `v_eff(r_c)`, the averaged line follows the raw one at small
+`r_c` (the boundary collision times differ by 4% at `r_c = 0.1 xi_0`, 13% at
+0.2, a factor 1.9 at 0.5) and bends away as `r_c -> xi_0`; it is not a power
+law.
+
+The three averaged lines meet at `(tau, r_c) = (4.7, 1.56)` against `(1, 1)` for
+the raw landscape, and the drift-dominated wedge shrinks at large `r_c` -- a
+weaker landscape is beaten by the kicks sooner.
 
 ![phase diagrams, both models](figures/phase_both.png)
 
@@ -542,9 +551,12 @@ landscape is beaten by the kicks sooner.
 * **Bare vs orbit-averaged contours.** The guiding centre really follows
   contours of `V` averaged over the cyclotron orbit, i.e. of `V` smoothed on the
   scale `r_c`. That is a good approximation to the bare contours only for
-  `r_c ≪ a`. For `r_c ≳ a` the smoothing would wash the landscape out; here the
-  hops dominate anyway, so this affects the crossover region but not the
-  large-`r_c` asymptote.
+  `r_c ≪ a`. (This note predates the random-landscape work, which showed that
+  the expectation here was wrong: averaging does not wash the landscape out
+  -- it keeps `xi_eff = sqrt(2) xi_0` and weakens it, `v_eff ~ r_c^(-1/2)` --
+  and it *does* change the large-`r_c` scaling, from `D ~ r_c^(3/7)` to
+  `r_c^(1/7)` in regime 3b.  Full-orbit simulations decide between the two;
+  see "Double-check, and the resistivity".)
 * **`r_c` and `B` are varied independently.** Physically `r_c = m v_F / eB`, and
   the drift speed `|∇V|/B` also carries a `1/B`. The sweep below fixes `B = 1`
   and `τ` and varies `r_c` alone, which isolates the *geometric* role of the

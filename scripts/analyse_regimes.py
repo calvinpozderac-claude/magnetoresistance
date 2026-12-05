@@ -58,8 +58,11 @@ WVAR = r"$w=\rho/T=r_c/v_{\rm eff}\tau$"
 
 def load(paths, ll_tol=0.15):
     """Flatten a set of run_grid.py outputs into per-cell arrays."""
-    out = {k: [] for k in ("r_c", "tau", "D", "E", "xi", "v", "avg")}
+    out = {k: [] for k in ("r_c", "tau", "D", "E", "xi", "v", "avg", "src")}
     for q in paths:
+        # cells from different landscapes are independent measurements, so
+        # duplicates are only collapsed within one landscape
+        src = 7071 if "rhoT" in os.path.basename(q) else 5150
         z = np.load(q)
         rc, tau = z["r_c"], z["tau"]
         avg = bool(z["orbit_average"]) if "orbit_average" in z else False
@@ -77,9 +80,10 @@ def load(paths, ll_tol=0.15):
                 out["r_c"].append(r); out["tau"].append(t)
                 out["D"].append(z["D"][a, b]); out["E"].append(z["D_err"][a, b])
                 out["xi"].append(xi); out["v"].append(v); out["avg"].append(avg)
+                out["src"].append(src)
     d = {k: np.asarray(v) for k, v in out.items()}
     # later files win on duplicated (r_c, tau) cells
-    key = d["r_c"] * 1e6 + d["tau"]
+    key = d["src"] * 1e12 + d["r_c"] * 1e6 + d["tau"]
     _, last = np.unique(key[::-1], return_index=True)
     keep = d["r_c"].size - 1 - last
     d = {k: v[np.sort(keep)] for k, v in d.items()}
@@ -137,13 +141,18 @@ def powerfit(x, y, sy):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--raw", nargs="+", default=sorted(glob.glob("data/grid*.npz")))
-    p.add_argument("--avg", nargs="+", default=sorted(glob.glob("data/avg_[A-Z]*.npz")))
+    p.add_argument("--raw", nargs="+", default=sorted(
+        glob.glob("data/grid*.npz") + glob.glob("data/fill_*.npz")
+        + glob.glob("data/rhoT_raw_*.npz")))
+    p.add_argument("--avg", nargs="+", default=sorted(
+        glob.glob("data/avg_[A-Z]*.npz") + glob.glob("data/rhoT_avg_*.npz")))
+    p.add_argument("--ll-tol", type=float, default=0.15,
+                   help="drop cells whose MSD log-log slope differs from 1 by more")
     p.add_argument("--margin", type=float, default=0.5)
     p.add_argument("--outdir", default="figures")
     args = p.parse_args()
 
-    raw, avg = load(args.raw), load(args.avg)
+    raw, avg = load(args.raw, args.ll_tol), load(args.avg, args.ll_tol)
     sets = [("raw potential", raw, "#20558a", "o"),
             ("orbit-averaged", avg, "#c2492f", "s")]
     for name, d, _, _ in sets:
