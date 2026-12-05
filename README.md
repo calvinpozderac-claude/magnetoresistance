@@ -61,9 +61,16 @@ after every substep, which conserves `V` to round-off; `Sinusoid` exercises it.
 mrdiff/potentials.py   landscapes + contour propagators (exact and generic)
 mrdiff/theory.py       the project notes' analytic regimes, and conventions
 mrdiff/walk.py         drift–kick walk, MSD, extraction of D
+mrdiff/orbit.py        full Lorentz-force orbits + collisions (checks the walk; Kubo sigma_xy)
 scripts/run_pyramid.py     sweep r_c at fixed B, write data/*.npz
 scripts/plot_D_vs_rc.py    log-log plot of D(r_c)
 scripts/plot_illustration.py  landscape + sample path + MSD curves
+scripts/run_grid.py        resumable (r_c, tau) grid, raw or --orbit-average
+scripts/analyse_regimes.py the four collapses and per-regime fits, both landscapes
+scripts/regime_table.py    final exponents with systematic spread
+scripts/audit.py           numerical checks (loop detection, step, box, realisation, ...)
+scripts/run_orbit_check.py full orbits vs the walk on raw / averaged contours
+scripts/plot_resistivity.py  rho_xx(T) at fixed B, and the (B, T) regime map
 tests/test_physics.py  contour conservation, exact-vs-RK4, free-walk limit
 ```
 
@@ -539,6 +546,233 @@ the raw landscape, and the drift-dominated wedge shrinks at large `r_c` -- a
 weaker landscape is beaten by the kicks sooner.
 
 ![phase diagrams, both models](figures/phase_both.png)
+
+## Double-check, and the resistivity
+
+Everything above was re-examined: the numerics, the analysis choices, and the
+drift-kick model itself, which was tested against full Lorentz-force orbits.
+The regimes were then turned into the temperature dependence of the
+resistivity, and that too was simulated directly.
+
+    python scripts/audit.py                 # numerical checks
+    python scripts/run_orbit_check.py ...   # full orbits vs the walk
+    python scripts/plot_orbit_check.py
+    python scripts/plot_resistivity.py      # rho_xx(T) at fixed B
+    python scripts/regime_table.py          # final exponents, with systematic spread
+
+### What was checked
+
+| check | how | result |
+|---|---|---|
+| loop detection | on vs off, 6 cells, same seeds | mean shift `+0.7 +- 3.1%`, rms z 0.77 |
+| RK4 step | `h` vs `h/2` | `+2.2 +- 8.8%` |
+| run length | 100 vs 400 kicks per walker | `+0.7 +- 8.5%` |
+| box size | `L = 200, 400, 800` | `+6 +- 7%` (200 -> 800), not significant |
+| landscape realisation | seed 5150 vs 7071, 14 raw cells | `+0.3 +- 2.0%`, rms z 1.03, rms difference 7% |
+| ditto, averaged | 9 cells | `-4.7 +- 3.6%`, rms z 1.34, rms difference 11% |
+| MSD quality | windowed fits, run length 200-1600 kicks, 6 walker seeds | D converged by 400 kicks; walker-to-walker scatter 5.7% vs quoted 8.4% |
+| full-orbit integrator | Drude limit, uniform field, energy | exact E x B drift; Drude D and Hall to 1-3%; energy conserved to <= 0.25% |
+| the model itself | full orbits vs the walk, same landscape | real orbits follow the **orbit-averaged** contours (below) |
+
+The same-seed checks are not truly paired -- a kick that lands near a
+separatrix sends the two integrations onto different contours -- so each is
+judged against the combined error.  None shows a systematic shift.  The raw
+error bars are honest (rms z = 1.03 between landscapes); for the averaged
+landscape they understate the true scatter by about 1.3x, and the fits inflate
+errors by the observed chi^2 accordingly.
+
+**Two things that went wrong along the way, and how they were caught.**
+
+* The first full-orbit runs used 24 steps per cyclotron period.  At large
+  `r_c` the particle is fast (`v_F = r_c omega_c`), and that step strode 2
+  correlation lengths: the aliased force heated the electrons by 43-70% of
+  `E_F`, which showed up as a Hall conductivity 32% too large.  The step now
+  also resolves the landscape (`v_F dt <= 0.2 xi_0`), every run records its
+  energy drift, and the runs used below conserve energy to 0.25% or better.
+* While chasing regime 2's slightly shallow exponent I first blamed cells
+  whose MSD log-log slope was below 1 (0.85-0.92), assuming they had not
+  reached the diffusive regime.  That was wrong.  At small `r_c` the walker
+  spreads over its contour within a few kicks and only then diffuses, so the
+  MSD is a straight line with a large positive intercept: its log-log slope is
+  below 1 even though the linear fit (which has an intercept) gets D right.
+  Fitting D in separate lag windows gives the same value, and D at
+  `r_c = 0.1, tau = 3.2` is 0.184, 0.174, 0.178, 0.174 for 200, 400, 800, 1600
+  kicks per walker.  Tightening the cut only removes cells, and the ~1 sigma
+  shifts it produced are sample selection.  The spread over such analysis
+  choices is quoted below as a systematic error instead.
+
+Plus one correction to the text: the averaged 2|3a boundary is not
+`r_c ~ tau^(-6/11)` (see "The boundaries move").
+
+### Real orbits follow the orbit-averaged contours
+
+`mrdiff/orbit.py` integrates `m dv/dt = -grad V + e v x B` (Boris pusher) with
+collisions at Poisson times that redraw the velocity direction at fixed speed.
+Nothing about guiding centres, contours, averaging or kicks is assumed.  It is
+compared with the drift-kick walk on the same landscape, using the hop a real
+collision produces, `r_c (n_new - n_old)` (`kick="orbit"`).  `eps = v_0/v_F`
+sets how close the orbits are to the guiding-centre limit.
+
+| `r_c` | `tau` | `eps` | runs | full orbit D | averaged walk / orbit | raw walk / orbit |
+|---|---|---|---|---|---|---|
+| 0.25 | 10 | 0.005 | 2 | `0.212 +- 0.018` | `0.88 +- 0.09` | `1.11 +- 0.10` |
+| 0.5 | 100 | 0.01 | 1 | `0.131 +- 0.010` | `0.87 +- 0.08` | `0.89 +- 0.09` |
+| 1 | 30 | 0.02 | 2 | `0.199 +- 0.008` | `1.03 +- 0.06` | `1.04 +- 0.05` |
+| 2 | 3 | 0.02 | 2 | `0.824 +- 0.025` | `0.91 +- 0.05` | `1.19 +- 0.06` |
+| 2 | 10 | 0.01 | 2 | `0.380 +- 0.018` | `0.98 +- 0.05` | `1.28 +- 0.09` |
+| 2 | 10 | 0.02 | 2 | `0.392 +- 0.012` | `0.94 +- 0.04` | `1.31 +- 0.07` |
+| 2 | 100 | 0.02 | 2 | `0.147 +- 0.005` | `1.04 +- 0.06` | `1.07 +- 0.06` |
+| 4 | 3 | 0.02 | 2 | `2.748 +- 0.103` | `0.97 +- 0.06` | `1.13 +- 0.05` |
+| 4 | 30 | 0.01 | 2 | `0.395 +- 0.014` | `0.96 +- 0.05` | `1.33 +- 0.07` |
+| 4 | 30 | 0.02 | 2 | `0.375 +- 0.018` | `1.00 +- 0.08` | `1.35 +- 0.08` |
+| 4 | 100 | 0.02 | 2 | `0.184 +- 0.006` | `1.01 +- 0.05` | `1.36 +- 0.06` |
+| 8 | 100 | 0.02 | 2 | `0.372 +- 0.015` | `1.05 +- 0.06` | `1.25 +- 0.14` |
+
+So the physical model is the **orbit-averaged** one; the raw-contour walk is
+the model as originally posed, and overestimates D by 7-36% per cell once `r_c
+>~ 2 xi_0`.  Over the nine `r_c >= 2` cells the averaged walk / orbit ratio is
+`0.978 +- 0.018` and the raw one `1.234 +- 0.037`.  Halving `eps` to 0.01
+leaves the orbits unchanged (`(2, 10)`: 0.380 vs 0.392; `(4, 30)`: 0.395 vs
+0.375), so this is not a finite-`v_0/v_F` effect.  At `r_c <= 1` the two
+walks give nearly the same D (at `r_c = 0.25` averaging barely touches the
+landscape, `v_eff/v_0 = 0.94`), so these cells cannot discriminate -- and all
+three agree within errors, as they should.  (One averaged-walk run at `(0.25, 10)` came out
+21% low; four more walker seeds give raw 0.213 +- 0.004 and averaged 0.204 +-
+0.002 against the orbits' 0.212 +- 0.018, so that was a 3-sigma fluctuation.)
+
+The same orbits give the Hall conductivity from the Kubo formula,
+`sigma_xy = e^2 g int <v_x(t) v_y(0)> dt`.  For `r_c >= 1` it equals `n e / B`
+within 1-2.5% (errors <= 2%, 4.5% at `(1, 30)`), so disorder leaves the Hall
+response alone and `sigma_xx/sigma_xy ~ 10^-3`.  At `r_c <= 0.5` and long `tau`
+the estimator is swamped by the diffusive displacement it is correlated
+against and only bounds `sigma_xy` to 10-20%; the physics there is the same.
+
+![full orbits vs the walk](figures/orbit_check.png)
+
+### The regimes, pinned down
+
+In each landscape's own units (`rho = r_c/xi_eff`, `T = v_eff tau/xi_eff`,
+`Dhat = D/v_eff xi_eff`; for the raw field `xi_eff = xi_0`, `v_eff = v_0`):
+
+| regime | window | law | model | `a` (tau) | `b` (r_c) | syst. `a` / `b` | predicted | C (raw / avg) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `rho > sqrt(T)` | `Dhat = C rho^2/4T` | raw | `-0.983 +- 0.019` | `+2.019 +- 0.042` | 0.163 / 0.351 | `-1`, `+2` | 1 deep inside |
+|  |  |  | averaged | `-0.961 +- 0.019` | `+1.998 +- 0.042` | 0.088 / 0.194 |  |  |
+| 2 | `rho T^(3/7) < 1` | `Dhat = C (rho^2/T)^(3/13)` | raw | `-0.211 +- 0.009` | `+0.408 +- 0.016` | 0.017 / 0.074 | `-3/13`, `+6/13` | 0.62 / 0.60 |
+|  |  |  | averaged | `-0.174 +- 0.026` | `+0.373 +- 0.051` | 0.108 / 0.178 |  |  |
+| 3a | `rho T^(3/7) > 1`, `rho < 1` | `Dhat = C T^(-3/7)` | raw | `-0.337 +- 0.016` | `+0.117 +- 0.097` | 0.027 / 0.180 | `-3/7`, `0` | 0.88 / 0.91 |
+|  |  |  | averaged | `-0.348 +- 0.019` | `-0.034 +- 0.118` | 0.047 / 0.257 |  |  |
+| 3b | `rho T^(3/7) > 1`, `rho > 1` | `Dhat = C (rho/T)^(3/7)` | raw | `-0.421 +- 0.014` | `+0.380 +- 0.031` | 0.045 / 0.094 | `-3/7`, `+3/7` | 0.81 / 1.01 |
+|  |  |  | averaged | `-0.379 +- 0.023` | `+0.430 +- 0.049` | 0.016 / 0.082 |  |  |
+
+`Dhat ~ T^a rho^b` fitted on cells at least `e^0.5` from every regime line
+(`e^1` for regime 1, whose crossover is broad).  The systematic column is the
+largest shift over MSD cuts `{0.08, 0.15}` and margins `{1, e^0.5, e}`.  Every
+exponent agrees with its prediction to within about 2 sigma (statistical plus
+systematic) except regime 3a's `tau` exponent; and regime 3a is `r_c`-independent in both
+models, as predicted.
+
+Regime 3a's effective exponent of -0.32 to -0.37 is the one place where the
+asymptote is not reached.  Its local value keeps steepening with `tau`: at
+`r_c = 0.3 xi_0` it is -0.21, -0.31, -0.45 (+-0.15 each) over `tau = 100 ->
+300 -> 1000 -> 3000`, and at `r_c = 0.5 xi_0` -0.24, -0.42 over `100 -> 300 ->
+1000`.  So the data are consistent with a slow approach to -3/7, but any
+window of a decade or two measures about -0.32 +- 0.04.  It is consistent with
+the contour statistics measured directly earlier: `-3/7` follows from `(2 -
+a)/d_h - 1` with `a = 1`, `d_h = 7/4`, while the box-limited values (`a ~
+0.93`, `d_h = 1.63`) give `-0.35`.  Regime 3b reaches `-3/7` at the same
+`tau`, presumably because kicks longer than `xi_0` skip the small,
+non-universal contours whose statistics converge slowly.
+
+Regime 2 coincides with the classic result for diffusion in a random
+incompressible flow (stream function `V/B`, molecular diffusivity
+`D_0 = r_c^2/4tau`): `D ~ D_0^(3/13) (v_0 xi_0)^(10/13)`, valid for Peclet number
+`v_0 xi_0 / D_0 = 4/u >> 1` -- an independent check of both the exponent and the
+collapse variable `u`.
+
+### Resistivity
+
+In a strong field `sigma_xy = n e/B` (checked above with full orbits) and
+`sigma_xx = e^2 g D` (Einstein relation, `g` the density of states), so
+
+    rho_xx = sigma_xx / (sigma_xx^2 + sigma_xy^2) = (g B^2 / n^2) D   (1 + O(10^-6)).
+
+Temperature enters only through the collision time.  For `tau ~ T^(-alpha)`
+(`alpha = 1` for acoustic phonons above the Bloch-Grueneisen temperature),
+`rho_xx ~ T^(alpha gamma)` with `gamma = -d ln D/d ln tau`.
+
+Field dependence needs one more step: `r_c = m v_F/eB` and `v_0 = |grad V|/eB`
+both scale as `1/B`.  With `B_*` the field at which `r_c = xi_0`, `T_*` the
+temperature at which `v_0(B_*) tau = xi_0`, and `b = B/B_*`, a simulation cell
+`(r_c, tau)` is the point `b = xi_0/r_c`, `(T/T_*)^alpha = r_c/(v_0 tau)`, and
+`rho_xx = rho_0 D/r_c` with `rho_0 = g B_*^2 v_0(B_*) xi_0/n^2`.  In those terms
+(amplitudes from the grids; for 3b the physical form uses the averaged model's
+`v_eff = 0.447 v_0 (xi_0/r_c)^(1/2)`, `xi_eff = sqrt(2) xi_0`, valid for `b <~ 0.5`):
+
+| regime | where | `rho_xx / rho_0` | T exponent | B exponent |
+|---|---|---|---|---|
+| 1 | `T > T_12` | `0.25 (T/T_*)^alpha` | `alpha` | 0 -- Drude, no magnetoresistance |
+| 2 | `B > B_*`, `T_23 < T < T_12` | `0.62 b^(10/13) (T/T_*)^(3 alpha/13)` | `3 alpha/13` | `10/13` |
+| 3a | `B > B_*`, `T < T_23` | `0.88 b^(10/7) (T/T_*)^(3 alpha/7)` | `3 alpha/7` (effectively 0.32-0.37 alpha) | `10/7` |
+| 3b | `B < B_*`, `T < T_12` | physical: `0.90 b^(9/7) (T/T_*)^(3 alpha/7)`; raw model: `0.81 b (T/T_*)^(3 alpha/7)` | `3 alpha/7` | **9/7** (raw model: 1) |
+
+with crossovers
+
+| | raw model | orbit-averaged (physical) |
+|---|---|---|
+| `T_12` (Drude onset) | `T_* b^(1/alpha)` | `T_* b^(1/alpha)` at `b >> 1`, `T_* (0.63 b^(3/2))^(1/alpha)` at `b << 1` |
+| `T_23` | `T_* b^(-10/(3 alpha))` | same at `b >> 1`, bends near `b ~ 1` |
+| 3a / 3b | `b = 1` | `b = 0.64` (`r_c = 1.56 xi_0`) |
+
+**The temperature exponents are the same in both models** -- `tau` enters only
+through `v_eff tau / xi_eff` -- so `rho ~ T^alpha`, `T^(3 alpha/13)` and
+`T^(3 alpha/7)` are robust.  What averaging changes is the field dependence and
+where the crossovers sit.
+
+Simulated directly -- dense `tau` sweeps at fixed `r_c` (fixed field) on an
+independent landscape, fitted only on points at least a factor 3 in `tau` from
+every predicted crossover:
+
+| field | model | regime | `T/T_*` window | measured `rho ~ T^p` | predicted |
+|---|---|---|---|---|---|
+| `10 B_*` | raw (= averaged here) | 2 | 0.0018 - 1.8 | `0.233 +- 0.009` | 3/13 = 0.231 |
+| `2 B_*` | raw | 3a | 0.0016 - 0.028 | `0.368 +- 0.026` | 3/7 (effective 0.32-0.37) |
+| `2 B_*` | averaged | 2 | 0.16 - 0.5 | `0.29 +- 0.08` | 0.231 |
+| `2 B_*` | averaged | 3a | 0.0016 - 0.016 | `0.349 +- 0.022` | 3/7 (effective 0.32-0.37) |
+| `0.25 B_*` | raw | 1 | 1.25 - 12.5 | `0.964 +- 0.020` | 1 |
+| `0.25 B_*` | raw | 3b | 0.004 - 0.071 | `0.435 +- 0.030` | 3/7 = 0.429 |
+| `0.25 B_*` | averaged | 1 | 0.4 - 12.5 | `0.944 +- 0.038` | 1 |
+| `0.25 B_*` | averaged | 3b | 0.004 - 0.022 | `0.425 +- 0.049` | 3/7 = 0.429 |
+
+(`alpha = 1`.  At `10 B_*` the window choice matters at the 0.015 level: with the
+borderline point a factor 3 from the crossover included it is `0.218 +- 0.008`.)
+
+![resistivity vs temperature](figures/resistivity_T.png)
+
+Three things an experiment would see that the asymptotic table hides:
+
+* **The Drude regime is reached slowly.**  The crossover out of regime 1 is
+  broad: the local exponent is ~0.6 at `3 T_12`, ~0.75 at `5 T_12`, ~0.85 at
+  `10 T_12`, and reaches 1 only at `15-30 T_12`, in both models.  Linear-in-T
+  Drude resistivity sets in more than a decade above the nominal crossover.
+* **Regime 3a's exponent is effectively 0.32-0.37 alpha**, not `3 alpha/7`,
+  over any realistic range of collision times; see above.
+* **Matthiessen.**  If static impurities also kick the guiding centre,
+  `1/tau = 1/tau_imp + A T^alpha` and `rho(T) -> rho(tau_imp)` as `T -> 0`.
+  Then `rho(T) - rho(0) ~= gamma rho(0) tau_imp A T^alpha`: the
+  low-temperature correction is `T^alpha` with a regime-dependent
+  coefficient, and the anomalous exponents `alpha gamma` appear only once the
+  temperature-dependent kicks dominate.
+
+**Small-angle scattering.**  Below the Bloch-Grueneisen temperature a phonon
+turns the velocity by only `delta theta ~ T/T_BG`, so the guiding centre hops by
+`l = r_c delta theta`, not `r_c`.  The model does not care where its hops come
+from, so the substitution `r_c -> l`, `tau -> tau_s` (small-angle rate) applies.
+Regimes 1 and 2 depend on the hops only through `D_0 = l^2/4 tau_s ~ r_c^2/4
+tau_tr` (collapse A shows `D` depends on `r_c^2/tau` alone across four decades),
+so there `tau` is simply the transport time: e.g. regime 2 gives
+`rho ~ tau_tr^(-3/13)`, i.e. `T^(12/13)` for `1/tau_tr ~ T^4`.  Regime 3 depends on
+`l` and `tau_s` separately and needs the specific phonon model.
 
 ## Modelling choices worth knowing about
 
