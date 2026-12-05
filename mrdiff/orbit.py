@@ -65,7 +65,7 @@ class OrbitResult:
 
 
 def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
-                   steps_per_orbit=24, ds=0.05, box=400.0, seed=0,
+                   steps_per_orbit=24, ds=0.2, box=400.0, seed=0,
                    n_snapshots=128, fit_lags=(0.05, 0.5), n_batches=8,
                    hall_max=6.0):
     """Integrate full orbits and measure D and the Kubo Hall integral.

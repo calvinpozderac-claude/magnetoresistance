@@ -82,14 +82,15 @@ def main():
                    rho_kubo=rho_kubo, rho_strongB=o.D / o.s_xy_free ** 2,
                    D_raw=w.D, D_raw_err=w.D_err, ll_raw=w.fit_slope_loglog,
                    D_avg=a.D, D_avg_err=a.D_err, ll_avg=a.fit_slope_loglog,
-                   v_eff=v_eff, orbit_steps=o.n_steps,
+                   v_eff=v_eff, orbit_steps=o.n_steps, orbit_dt=o.dt,
+                   energy_drift=o.energy_drift,
                    t_orbit=t1 - t0, t_walks=time.time() - t1)
         rows.append(row)
         json.dump(rows, open(out, "w"), indent=1)
         print(f"r_c={rc:5g} tau={tau:6g} eps={eps:5g} | orbit D={o.D:.4f}+-{o.D_err:.4f}"
               f" (ll {o.fit_slope_loglog:.2f}) | raw {w.D:.4f}+-{w.D_err:.4f}"
               f" | avg {a.D:.4f}+-{a.D_err:.4f} | s_xy/free={o.s_xy/o.s_xy_free:.4f}"
-              f" | {t1-t0:.0f}s+{time.time()-t1:.0f}s", flush=True)
+              f" | dE/E_F={o.energy_drift:+.4f} | {t1-t0:.0f}s+{time.time()-t1:.0f}s", flush=True)
 
 
 if __name__ == "__main__":

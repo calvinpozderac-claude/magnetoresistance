@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-r"""Resistivity versus temperature at fixed magnetic field.
+r"""Resistivity versus temperature at fixed field, from simulation.
 
-In a strong field the Hall conductivity is fixed by the density,
-sigma_xy = n e / B (checked against full orbits, scripts/run_orbit_check.py), and
-the dissipative conductivity is the guiding-centre diffusion through the
-Einstein relation, sigma_xx = e^2 g D.  Hence
+Strong field: sigma_xy = n e / B (checked with full orbits, run_orbit_check.py)
+and sigma_xx = e^2 g D (Einstein), so rho_xx = sigma_xx/(sigma_xx^2+sigma_xy^2)
+~= g B^2 D / n^2.  Temperature enters through the collision time only,
+tau = tau_* (T_*/T)^alpha  (alpha = 1: acoustic phonons above Bloch-Grueneisen).
 
-    rho_xx = sigma_xx / (sigma_xx^2 + sigma_xy^2) ~= (g B^2 / n^2) D,
+Physical units.  Let B_* be the field at which r_c = xi_0 and T_* the temperature
+at which v_0(B_*) tau = xi_0, and b = B/B_*.  Since r_c ~ 1/B and v_0 = |grad V|/B,
+a simulation cell (r_c, tau) -- in units xi_0 and xi_0/v_0(B) -- is the point
 
-so at fixed B and density rho_xx(T) is D(tau(T)).  Temperature enters only
-through the collision time.  For collisions with tau ~ T^(-alpha)
-(alpha = 1 for acoustic phonons above Bloch--Grueneisen),
+    b = xi_0 / r_c,      (T/T_*)^alpha = r_c / (v_0 tau),
 
-    rho_xx ~ T^(alpha gamma),    gamma = -d ln D / d ln tau,
+and its resistivity is  rho_xx / rho_0 = D / r_c  with rho_0 = g B_*^2 v_0(B_*) xi_0 / n^2.
+In these units the four regimes are (C's measured on the raw grid):
 
-with gamma = 1, 3/13, 3/7, 3/7 in regimes 1, 2, 3a, 3b.  A temperature sweep at
-fixed B is a horizontal line across the (tau, r_c) phase diagram, which is what
-the dense tau sweeps at fixed r_c measure.  The x axis below is
-t^(-1) = xi_0/(v_0 tau), proportional to T for alpha = 1.
+    1   rho/rho_0 = 0.25 (T/T_*)^alpha                   no magnetoresistance
+    2   rho/rho_0 = 0.65 b^(10/13) (T/T_*)^(3 alpha/13)
+    3a  rho/rho_0 = 0.89 b^(10/7)  (T/T_*)^(3 alpha/7)
+    3b  rho/rho_0 = 0.81 b         (T/T_*)^(3 alpha/7)
 
-Data: the rhoT_* sweeps (landscape seed 7071, independent of the grid's 5150).
+with boundaries T_12 = T_* b^(1/alpha) (1|2 and 1|3b), T_23 = T_* b^(-10/(3 alpha))
+(2|3a) and b = 1 (3a|3b).  Plotted for alpha = 1; any other alpha multiplies every
+temperature exponent by alpha.
 """
 from __future__ import annotations
 
@@ -36,7 +39,8 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-GAMMA = {"1": 1.0, "2": 3 / 13, "3a": 3 / 7, "3b": 3 / 7}
+P = {"1": 1.0, "2": 3 / 13, "3a": 3 / 7, "3b": 3 / 7}
+AMP = {"1": 0.25, "2": 0.65, "3a": 0.89, "3b": 0.81}
 
 
 def row(path, ll_tol=0.15):
@@ -45,31 +49,8 @@ def row(path, ll_tol=0.15):
     ok = z["done"][0] & (np.abs(L - 1) <= ll_tol)
     v = float(z["v_eff"][0]) if "v_eff" in z and np.isfinite(z["v_eff"][0]) else 1.0
     xi = float(z["xi_eff"][0]) if "xi_eff" in z and np.isfinite(z["xi_eff"][0]) else 1.0
-    return float(z["r_c"][0]), t[ok], D[ok], E[ok], v, xi, bool(z.get("orbit_average", False))
-
-
-def local_slope(x, y, half=1):
-    """d ln y / d ln x by least squares over a +-half window, and its error."""
-    lx, ly = np.log(x), np.log(y)
-    s, e = np.full(x.size, np.nan), np.full(x.size, np.nan)
-    for k in range(x.size):
-        lo, hi = max(0, k - half), min(x.size, k + half + 1)
-        if hi - lo < 3:
-            continue
-        A = np.c_[lx[lo:hi], np.ones(hi - lo)]
-        c, res, *_ = np.linalg.lstsq(A, ly[lo:hi], rcond=None)
-        s[k] = c[0]
-        if hi - lo > 2:
-            r = ly[lo:hi] - A @ c
-            e[k] = np.sqrt((r ** 2).sum() / (hi - lo - 2) / ((lx[lo:hi] - lx[lo:hi].mean()) ** 2).sum())
-    return s, e
-
-
-def boundaries(rc, v, xi):
-    """Collision times of the regime boundaries for one field (lab units)."""
-    t12 = rc ** 2 / (v * xi)                          # 1 <-> 2 (or 1 <-> 3b)
-    t23 = (xi / v) * (xi / rc) ** (7.0 / 3.0)         # 2 <-> 3a (only if rc < xi)
-    return t12, (t23 if rc < xi else None)
+    avg = bool(z["orbit_average"]) if "orbit_average" in z else False
+    return float(z["r_c"][0]), t[ok], D[ok], E[ok], v, xi, avg
 
 
 def regime_of(rc, tau, v, xi):
@@ -79,6 +60,31 @@ def regime_of(rc, tau, v, xi):
     if rho * T ** (3 / 7) < 1:
         return "2"
     return "3a" if rho < 1 else "3b"
+
+
+def law(b, x):
+    """Piecewise raw prediction rho/rho_0 at b = B/B_*, x = T/T_* (alpha = 1)."""
+    rc, tau = 1.0 / b, (1.0 / b) / x
+    g = regime_of(rc, tau, 1.0, 1.0)
+    return {"1": AMP["1"] * x, "2": AMP["2"] * b ** (10 / 13) * x ** (3 / 13),
+            "3a": AMP["3a"] * b ** (10 / 7) * x ** (3 / 7),
+            "3b": AMP["3b"] * b * x ** (3 / 7)}[g]
+
+
+def local_slope(x, y, e, half=1):
+    lx, ly = np.log(x), np.log(y)
+    s, se = np.full(x.size, np.nan), np.full(x.size, np.nan)
+    for k in range(x.size):
+        lo, hi = max(0, k - half), min(x.size, k + half + 1)
+        if hi - lo < 3:
+            continue
+        w = (y[lo:hi] / e[lo:hi]) ** 2
+        X = np.c_[lx[lo:hi], np.ones(hi - lo)]
+        c = np.linalg.solve(X.T @ (w[:, None] * X), X.T @ (w * ly[lo:hi]))
+        s[k] = c[0]
+        cov = np.linalg.inv(X.T @ (w[:, None] * X))
+        se[k] = np.sqrt(cov[0, 0])
+    return s, se
 
 
 def fit_power(x, y, e):
@@ -91,82 +97,129 @@ def fit_power(x, y, e):
     return b, np.sqrt(max(chi2, 1.0) / sxx)
 
 
+def avg_boundaries():
+    """(b, T/T_*) of the averaged-model boundaries, from the measured landscape."""
+    rows = json.load(open("data/avg_landscape.json"))
+    r = np.array([x["r_c"] for x in rows]); o = np.argsort(r)
+    r = r[o][1:]
+    xi = np.array([x["xi_pred"] for x in rows])[o][1:]
+    v = np.array([x["v_pred"] for x in rows])[o][1:]
+    rr = np.logspace(np.log10(r[0]), np.log10(r[-1]), 400)
+    X = np.exp(np.interp(np.log(rr), np.log(r), np.log(xi)))
+    Vv = np.exp(np.interp(np.log(rr), np.log(r), np.log(v)))
+    t12 = rr ** 2 / (Vv * X)
+    t23 = (X / Vv) * (X / rr) ** (7 / 3)
+    star = rr[np.argmin(np.abs(rr - X))]
+    m23 = rr < star
+    return (1 / rr, rr / t12), (1 / rr[m23], rr[m23] / t23[m23]), 1 / star
+
+
 def main():
     paths = sorted(glob.glob("data/rhoT_*.npz"))
-    if not paths:
-        print("no rhoT_* data yet"); return
     runs = [row(p) for p in paths]
+    runs = [r for r in runs if r[1].size >= 4]
     runs.sort(key=lambda r: (r[6], r[0]))
-    cols = {(False, 0.1): "#1b6ca8", (False, 0.5): "#2e9c6a", (False, 4.0): "#c0392b",
-            (True, 0.5): "#7fbf7f", (True, 4.0): "#e8a08f"}
+    col = {(False, 0.1): "#1b6ca8", (False, 0.5): "#2e9c6a", (False, 4.0): "#c0392b",
+           (True, 0.5): "#2e9c6a", (True, 4.0): "#c0392b"}
 
-    fig, ax = plt.subplots(2, 1, figsize=(8.6, 9.6), sharex=True,
-                           gridspec_kw=dict(height_ratios=[1.25, 1]))
+    fig = plt.figure(figsize=(14.5, 9.6))
+    gs = fig.add_gridspec(2, 2, width_ratios=[1.25, 1], height_ratios=[1.2, 1])
+    a0 = fig.add_subplot(gs[0, 0]); a1 = fig.add_subplot(gs[1, 0], sharex=a0)
+    a2 = fig.add_subplot(gs[:, 1])
+
     report = []
     for rc, tau, D, E, v, xi, avg in runs:
-        if tau.size < 4:
-            continue
-        Tt = 1.0 / tau                                # T / T_* for alpha = 1
-        o = np.argsort(Tt)
-        Tt, D, E, tau = Tt[o], D[o], E[o], tau[o]
-        c = cols.get((avg, rc), "k")
-        mk = "s" if avg else "o"
-        lab = f"$r_c={rc:g}\\,\\xi_0$, {'averaged' if avg else 'raw'}"
-        ax[0].errorbar(Tt, D, yerr=E, fmt=mk + "-", color=c, ms=5, lw=1.1,
-                       capsize=2, label=lab, mfc="w" if avg else c)
-        s, se = local_slope(Tt, D)
-        ax[1].errorbar(Tt, s, yerr=se, fmt=mk + "-", color=c, ms=5, lw=1.1,
-                       capsize=2, mfc="w" if avg else c)
-        t12, t23 = boundaries(rc, v, xi)
-        for tb, ls in ((t12, "--"), (t23, ":")):
-            if tb is not None and Tt.min() < 1 / tb < Tt.max():
-                for a in ax:
-                    a.axvline(1 / tb, color=c, ls=ls, lw=1.0, alpha=0.7)
-        # exponent per regime: fit only points whose 3-point window sits
-        # wholly inside one regime
+        x = rc / tau                       # T/T_*  (alpha = 1)
+        y, ye = D / rc, E / rc             # rho_xx / rho_0
+        o = np.argsort(x); x, y, ye, tau, D, E = x[o], y[o], ye[o], tau[o], D[o], E[o]
+        c = col.get((avg, rc), "k")
+        b = 1.0 / rc
+        lab = f"$B={b:g}\\,B_*$ ($r_c={rc:g}\\,\\xi_0$), {'orbit-averaged' if avg else 'raw'}"
+        a0.errorbar(x, y, yerr=ye, fmt="s" if avg else "o", color=c, ms=5,
+                    mfc="w" if avg else c, lw=0, elinewidth=1, capsize=2,
+                    label=lab, zorder=3)
+        if not avg:
+            xx = np.logspace(np.log10(x.min()), np.log10(x.max()), 300)
+            a0.plot(xx, [law(b, q) for q in xx], "-", color=c, lw=1.0, alpha=0.6)
+        s, se = local_slope(x, y, ye)
+        a1.errorbar(x, s, yerr=se, fmt=("s" if avg else "o") + "-", color=c, ms=5,
+                    mfc="w" if avg else c, lw=0.9, capsize=2)
         reg = np.array([regime_of(rc, t, v, xi) for t in tau])
         for g in ("1", "2", "3a", "3b"):
-            m = reg == g
-            # drop the outermost point on each side (it straddles a crossover)
-            idx = np.flatnonzero(m)
+            idx = np.flatnonzero(reg == g)
             if idx.size >= 5:
-                idx = idx[1:-1]
+                idx = idx[1:-1]            # drop the points that straddle a crossover
             if idx.size >= 3:
-                b, eb = fit_power(Tt[idx], D[idx], E[idx])
-                report.append((rc, avg, g, idx.size, Tt[idx].min(), Tt[idx].max(), b, eb))
+                p, ep = fit_power(x[idx], y[idx], ye[idx])
+                report.append((rc, avg, g, idx.size, x[idx].min(), x[idx].max(), p, ep))
+        # raw crossovers on the temperature axis
+        if not avg:
+            for xb, ls in ((b, "--"), (b ** (-10 / 3) if b > 1 else None, ":")):
+                if xb is not None and x.min() < xb < x.max():
+                    for a in (a0, a1):
+                        a.axvline(xb, color=c, ls=ls, lw=1.0, alpha=0.75)
 
-    for g, y in GAMMA.items():
-        ax[1].axhline(y, color="0.35", lw=0.9, ls="-" if g != "3b" else "-")
-    ax[1].text(1.15e1, 1.0, " 1 (Drude)", va="bottom", fontsize=9)
-    ax[1].text(1.15e1, 3 / 7, " 3/7  (regimes 3a, 3b)", va="bottom", fontsize=9)
-    ax[1].text(1.15e1, 3 / 13, " 3/13 (regime 2)", va="top", fontsize=9)
-    ax[0].set_xscale("log"); ax[0].set_yscale("log")
-    ax[0].set_ylabel(r"$\rho_{xx}\ \propto\ D$   at fixed $B$   [$v_0\xi_0$]")
-    ax[0].legend(fontsize=8.5, loc="upper left")
-    ax[0].set_title("Resistivity vs temperature at fixed field, from simulation\n"
-                    r"$\tau\propto T^{-1}$ (phonons above $T_{BG}$); general $\tau\propto T^{-\alpha}$"
-                    r" multiplies every exponent by $\alpha$", fontsize=10)
-    ax[1].set_xscale("log")
-    ax[1].set_ylim(-0.05, 1.25)
-    ax[1].set_xlabel(r"$T/T_*\ =\ \xi_0/(v_0\tau)$")
-    ax[1].set_ylabel(r"local exponent $d\ln\rho_{xx}/d\ln T$")
-    ax[1].text(0.01, 0.97, "dashed: predicted 1|2 (or 1|3b) crossover;  "
-               "dotted: 2|3a crossover", transform=ax[1].transAxes, fontsize=8,
-               va="top")
+    xx = np.logspace(-4, 2.5, 50)
+    a0.plot(xx, 0.25 * xx, "k-", lw=0.8, alpha=0.5)
+    a0.text(30, 0.25 * 30 * 1.5, "Drude, every field", fontsize=8, ha="right", rotation=27)
+    a0.set_xscale("log"); a0.set_yscale("log")
+    a0.set_ylabel(r"$\rho_{xx}/\rho_0\ =\ D/r_c$")
+    a0.legend(fontsize=8, loc="lower right")
+    a0.set_title("(a) resistivity vs temperature at fixed field (points: simulation on an\n"
+                 "independent landscape; lines: the four laws with grid-fitted amplitudes)",
+                 fontsize=10)
+    for g, y in (("1", 1.0), ("3", 3 / 7), ("2", 3 / 13)):
+        a1.axhline(y, color="0.3", lw=0.9)
+    a1.text(2e-4, 1.0, " 1  (regime 1, Drude)", va="bottom", fontsize=8.5)
+    a1.text(2e-4, 3 / 7, " 3/7  (regimes 3a, 3b)", va="bottom", fontsize=8.5)
+    a1.text(2e-4, 3 / 13, " 3/13  (regime 2)", va="top", fontsize=8.5)
+    a1.set_xscale("log"); a1.set_ylim(-0.05, 1.2)
+    a1.set_xlabel(r"$T/T_*$    ($\tau\propto T^{-1}$; for $\tau\propto T^{-\alpha}$ read "
+                  r"$(T/T_*)^\alpha$ and multiply exponents by $\alpha$)")
+    a1.set_ylabel(r"$d\ln\rho_{xx}/d\ln T$")
+    a1.set_title("(b) local temperature exponent   (dashed: predicted 1|2 or 1|3b "
+                 "crossover, dotted: 2|3a)", fontsize=10)
+
+    # ---- (c) regime map in the (B, T) plane -------------------------------
+    bb = np.logspace(-1.6, 1.6, 200)
+    a2.plot(bb, bb, "k--", lw=1.6, label=r"raw: $T_{12}=T_*\,B/B_*$")
+    m = bb > 1
+    a2.plot(bb[m], bb[m] ** (-10 / 3), "k:", lw=2.0,
+            label=r"raw: $T_{23}=T_*\,(B/B_*)^{-10/3}$")
+    a2.plot([1, 1], [1e-6, 1], "k-.", lw=1.4, label=r"raw: $B=B_*$ ($r_c=\xi_0$)")
+    (b12, T12), (b23, T23), bstar = avg_boundaries()
+    a2.plot(b12, T12, "--", color="#d35400", lw=1.6, label="orbit-averaged boundaries")
+    a2.plot(b23, T23, ":", color="#d35400", lw=2.0)
+    a2.plot([bstar, bstar], [1e-6, np.interp(bstar, b12[::-1], T12[::-1])], "-.",
+            color="#d35400", lw=1.4)
+    for txt, xy in (("1:  $\\rho\\propto T$\n(Drude, no MR)", (0.12, 12)),
+                    ("2:  $\\rho\\propto B^{10/13}T^{3/13}$", (3.2, 0.8)),
+                    ("3a:  $\\rho\\propto B^{10/7}T^{3/7}$", (4.0, 2e-4)),
+                    ("3b:  $\\rho\\propto B\\,T^{3/7}$\n(raw; $B^{9/7}$ averaged)", (0.045, 2e-3))):
+        a2.text(*xy, txt, fontsize=9, ha="left")
+    for rc in (0.1, 0.5, 4.0):
+        a2.axvline(1 / rc, color=col[(False, rc)], lw=3, alpha=0.25)
+    a2.set_xscale("log"); a2.set_yscale("log")
+    a2.set_xlim(bb[0], bb[-1]); a2.set_ylim(1e-4, 1e2)
+    a2.set_xlabel(r"$B/B_*$      ($B_*$: field where $r_c=\xi_0$)")
+    a2.set_ylabel(r"$T/T_*$")
+    a2.set_title("(c) regimes in the field-temperature plane ($\\alpha=1$)\n"
+                 "shaded verticals: the fields swept in (a)", fontsize=10)
+    a2.legend(fontsize=8, loc="upper left")
     fig.tight_layout()
     os.makedirs("figures", exist_ok=True)
-    fig.savefig("figures/resistivity_T.png", dpi=165)
+    fig.savefig("figures/resistivity_T.png", dpi=160)
     print("wrote figures/resistivity_T.png\n")
 
-    print("rho_xx ~ T^p inside each regime (alpha = 1; interior points only):")
-    print(f"  {'r_c':>5} {'landscape':>9} {'regime':>6} {'n':>3} {'T/T_* range':>17}"
-          f"   {'p measured':>15}   predicted")
+    print("rho_xx ~ T^p inside each regime (alpha = 1; interior points of each sweep):")
+    print(f"  {'B/B_*':>6} {'r_c':>5} {'landscape':>9} {'regime':>6} {'n':>3} "
+          f"{'T/T_* range':>19}   {'p measured':>15}   predicted")
     out = []
     for rc, avg, g, n, a, b, p, ep in report:
-        print(f"  {rc:5g} {'averaged' if avg else 'raw':>9} {g:>6} {n:3d} "
-              f"{a:8.3g}..{b:<8.3g}   {p:+.3f} +- {ep:.3f}   {GAMMA[g]:+.3f}")
-        out.append(dict(r_c=rc, averaged=avg, regime=g, n=n, T_lo=a, T_hi=b,
-                        p=p, p_err=ep, predicted=GAMMA[g]))
+        print(f"  {1/rc:6g} {rc:5g} {'averaged' if avg else 'raw':>9} {g:>6} {n:3d} "
+              f"{a:9.3g}..{b:<9.3g}   {p:+.3f} +- {ep:.3f}   {P[g]:+.3f}")
+        out.append(dict(r_c=rc, b=1 / rc, averaged=avg, regime=g, n=n, T_lo=a,
+                        T_hi=b, p=p, p_err=ep, predicted=P[g]))
     json.dump(out, open("data/resistivity_fits.json", "w"), indent=1)
 
 

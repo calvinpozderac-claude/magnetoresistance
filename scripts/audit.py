@@ -3,18 +3,21 @@ r"""Audit of the numerics behind the regime map.
 
 Each check compares D for the same (r_c, tau) computed two ways:
 
-  loop      loop detection on vs off            paired: identical random draws
-  h         RK4 step 0.125 vs 0.0625             paired: identical random draws
+  loop      loop detection on vs off            same seed and random draws
+  h         RK4 step 0.125 vs 0.0625             same seed and random draws
   steps     100 vs 400 kicks per walker          same landscape, longer run
   box       L = 200 / 400 / 800                  different realisations
   realis.   landscape seed 5150 vs 7071          different realisations
   orbit     full Lorentz-force orbits vs the walk on raw / averaged contours
 
-For the paired checks the two estimates share their random draws, so their
-difference should be far smaller than either error bar.  For the unpaired ones
-the reference scale is the combined error, and the scatter beyond it measures
-realisation-to-realisation variance, which the per-run error bars (walker
-batches on one landscape) do not include.
+The same-seed checks share their random draws, but the trajectories still
+decorrelate: a kick that lands near a separatrix sends the two integrations
+onto different contours, after which they are independent.  So every check is
+judged against the combined error bar, and what matters is that the
+differences scatter about zero with no systematic sign.  For the independent
+landscapes the scatter beyond the error bars measures realisation-to-
+realisation variance, which the per-run errors (walker batches on one
+landscape) do not include.
 
     python scripts/audit.py
 """
@@ -76,8 +79,8 @@ def main():
     rows = []
     print("NUMERICAL AUDIT\n")
     on = cells("data/chk_loop_on.npz")
-    compare("loop detection on -> off", on, cells("data/chk_loop_off.npz"), True, rows)
-    compare("RK4 step h -> h/2", on, cells("data/chk_h_half.npz"), True, rows)
+    compare("loop detection on -> off", on, cells("data/chk_loop_off.npz"), False, rows)
+    compare("RK4 step h -> h/2", on, cells("data/chk_h_half.npz"), False, rows)
     compare("100 -> 400 kicks per walker", on, cells("data/chk_steps400.npz"), False, rows)
     compare("box L=400 -> L=800", on, cells("data/chk_L800.npz"), False, rows)
     compare("box L=400 -> L=200", on, cells("data/chk_L200.npz"), False, rows)
@@ -90,6 +93,14 @@ def main():
     rhoa = merged(sorted(glob.glob("data/rhoT_avg_*.npz")))
     compare("realisation: landscape 5150 -> 7071 (averaged)", avg, rhoa, False, rows)
 
+    # every check: is there a systematic shift?
+    print("\nsummary per check (mean shift should be ~0 within its error):")
+    for tag in sorted({x["check"] for x in rows}):
+        r = [x for x in rows if x["check"] == tag]
+        rel = np.array([x["rel"] for x in r]); z = np.array([x["z"] for x in r])
+        if len(r) >= 2:
+            print(f"  {tag:<48} n={len(r):2d}  mean shift {100*rel.mean():+5.1f}% "
+                  f"+- {100*rel.std(ddof=1)/np.sqrt(len(r)):.1f}%   rms z {np.sqrt((z**2).mean()):.2f}")
     # realisation variance: excess scatter of the independent comparisons
     print("\nrealisation-to-realisation scatter (independent landscapes):")
     for tag in ("realisation: landscape 5150 -> 7071 (raw)",
