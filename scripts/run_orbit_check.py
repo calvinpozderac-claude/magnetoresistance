@@ -35,31 +35,48 @@ OUT = "data/orbit_check.json"
 
 
 def main():
-    rows = json.load(open(OUT)) if os.path.exists(OUT) else []
-    have = {(r["r_c"], r["tau"], r["eps"]) for r in rows}
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--cells", default=None,
+                   help='"r_c,tau,eps,n_kicks;..." (default: the built-in list)')
+    p.add_argument("--walkers", type=int, default=192)
+    p.add_argument("--seeds", type=int, default=1,
+                   help="independent repeats per cell (new walkers, same landscape)")
+    p.add_argument("--out", default=OUT)
+    args = p.parse_args()
+    cells = CELLS
+    if args.cells:
+        cells = [tuple(float(v) for v in c.split(",")) for c in args.cells.split(";")]
+        cells = [(a, b, c, int(d)) for a, b, c, d in cells]
+    cells = [c + (s,) for c in cells for s in range(args.seeds)]
+    out = args.out
+    rows = json.load(open(out)) if os.path.exists(out) else []
+    have = {(r["r_c"], r["tau"], r["eps"], r.get("rep", 0)) for r in rows}
     raw = PeriodicGaussianField(xi0=1.0, Gamma=1/np.sqrt(2), L=400.0, dx=0.2, seed=5150)
     avg_cache = {}
-    for k, (rc, tau, eps, nk) in enumerate(CELLS):
-        if (rc, tau, eps) in have:
+    nw = args.walkers
+    for k, (rc, tau, eps, nk, rep) in enumerate(cells):
+        if (rc, tau, eps, rep) in have:
             continue
         t0 = time.time()
-        o = simulate_orbit(raw, r_c=rc, tau=tau, n_kicks=nk, n_walkers=192,
-                           eps=eps, box=400.0, seed=100 + k)
+        o = simulate_orbit(raw, r_c=rc, tau=tau, n_kicks=nk, n_walkers=nw,
+                           eps=eps, box=400.0, seed=100 + 1000 * rep + k)
         t1 = time.time()
-        w = simulate(raw, r_c=rc, tau=tau, n_steps=nk, n_walkers=192, box=400.0,
+        w = simulate(raw, r_c=rc, tau=tau, n_steps=nk, n_walkers=nw, box=400.0,
                      h=min(0.125, tau / 4), loop_detect=True, collisions="poisson",
-                     kick="orbit", seed=200 + k)
+                     kick="orbit", seed=200 + 1000 * rep + k)
         if rc not in avg_cache:
             avg_cache.clear()
             avg_cache[rc] = PeriodicGaussianField(xi0=1.0, Gamma=1/np.sqrt(2), L=400.0,
                                                   dx=0.2, seed=5150, ring_average=rc)
         av = avg_cache[rc]
         v_eff = float(np.sqrt((av.Vx**2 + av.Vy**2).mean()))
-        a = simulate(av, r_c=rc, tau=tau, n_steps=nk, n_walkers=192, box=400.0,
+        a = simulate(av, r_c=rc, tau=tau, n_steps=nk, n_walkers=nw, box=400.0,
                      h=min(0.125 / v_eff, tau / 4), loop_detect=True,
-                     collisions="poisson", kick="orbit", seed=300 + k)
+                     collisions="poisson", kick="orbit", seed=300 + 1000 * rep + k)
         rho_kubo = o.D / (o.D ** 2 + o.s_xy ** 2)
-        row = dict(r_c=rc, tau=tau, eps=eps, n_kicks=nk,
+        row = dict(r_c=rc, tau=tau, eps=eps, n_kicks=nk, rep=rep, n_walkers=nw,
+                   hall_lags=o.hall_lags.tolist(), hall=(o.hall / o.s_xy_free).tolist(),
                    D_orbit=o.D, D_orbit_err=o.D_err, ll_orbit=o.fit_slope_loglog,
                    s_xy=o.s_xy, s_xy_err=o.s_xy_err, s_xy_free=o.s_xy_free,
                    rho_kubo=rho_kubo, rho_strongB=o.D / o.s_xy_free ** 2,
@@ -68,7 +85,7 @@ def main():
                    v_eff=v_eff, orbit_steps=o.n_steps,
                    t_orbit=t1 - t0, t_walks=time.time() - t1)
         rows.append(row)
-        json.dump(rows, open(OUT, "w"), indent=1)
+        json.dump(rows, open(out, "w"), indent=1)
         print(f"r_c={rc:5g} tau={tau:6g} eps={eps:5g} | orbit D={o.D:.4f}+-{o.D_err:.4f}"
               f" (ll {o.fit_slope_loglog:.2f}) | raw {w.D:.4f}+-{w.D_err:.4f}"
               f" | avg {a.D:.4f}+-{a.D_err:.4f} | s_xy/free={o.s_xy/o.s_xy_free:.4f}"

@@ -64,8 +64,9 @@ class OrbitResult:
 
 
 def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
-                   steps_per_orbit=24, box=400.0, seed=0, n_snapshots=128,
-                   fit_lags=(0.05, 0.5), n_batches=8, hall_max=6.0):
+                   steps_per_orbit=24, ds=0.05, box=400.0, seed=0,
+                   n_snapshots=128, fit_lags=(0.05, 0.5), n_batches=8,
+                   hall_max=6.0):
     """Integrate full orbits and measure D and the Kubo Hall integral.
 
     Parameters
@@ -79,7 +80,13 @@ def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
     eps : float
         v_0 / v_F.  Smaller is closer to the guiding-centre limit and slower.
     steps_per_orbit : int
-        Boris steps per cyclotron period.
+        Boris steps per cyclotron period (resolves the gyration).
+    ds : float
+        Largest distance, in units of xi_0, moved in one step (resolves the
+        landscape along the orbit).  Both limits are needed: at large r_c the
+        particle is fast, v_F = r_c omega_c, and a step that is fine for the
+        gyration can stride across several correlation lengths -- the force it
+        samples is then aliased and the Hall integral comes out wrong.
     hall_max : float
         The Hall integral <dx(s) v_y(0)> is tabulated for lags up to
         ``hall_max * tau`` (it has converged after a few tau).
@@ -88,7 +95,7 @@ def simulate_orbit(potential, r_c, tau, n_kicks, n_walkers=192, eps=0.02,
     v_F = 1.0 / eps
     m = eps * r_c                      # so that omega_c = 1/m and r_c = m v_F
     period = 2.0 * np.pi * m
-    dt = period / steps_per_orbit
+    dt = min(period / steps_per_orbit, ds / v_F)
     t_total = n_kicks * tau
     n_steps = int(np.ceil(t_total / dt))
     p_coll = dt / tau                  # Poisson collisions, one test per step
